@@ -4,17 +4,8 @@
 ###################################################
 
 # 06.07.2024. Code version 5.
+# 31.12.2026. Code version 6.
 # Developed by Zernov.
-#
-# Latency oriented pipeline. Every stage runs in its own thread and only ever
-# touches the newest frame, so a slow stage can never drag the others down:
-#
-#   capture --> eye buffers (1440x1440, pre-allocated)
-#            \-> tracking thread (MediaPipe on a downscaled copy) --> landmarks
-#   render (compose + barrel remap) --> triple buffered output --> JPEG encoder
-#
-# PIL is no longer used inside the frame loop: interface elements are rendered
-# once into cached sprites and stamped with in-place OpenCV blits.
 
 import configparser
 import datetime
