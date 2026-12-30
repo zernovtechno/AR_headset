@@ -29,7 +29,7 @@ class right_panel():
         self.draw.text((18, 55),"Меню",(60,60,60,10),font=ImageFont.truetype("applications/resources/sans-serif.ttf", 20))
 
         self.draw.rounded_rectangle(((10, 100), (80, 180)), 15, fill=(120,120,120,230))
-        gear_image = Image.open('applications/resources/gear_icon.png')
+        gear_image = Image.open('applications/resources/Gear_icon.png')
         self.image.paste(gear_image, (14, 103), gear_image)
         self.draw.text((23, 165),"Настрой",(60,60,60,10),font=ImageFont.truetype("applications/resources/sans-serif.ttf", 12))
 

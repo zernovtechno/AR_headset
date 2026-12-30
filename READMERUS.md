@@ -9,12 +9,17 @@
 
 # Начнём!
 
-(Проверьте свою версию Python, я рекомендую 3.11)
+(Нужен Python 3.12 или новее — код работает на numpy 2.x и MediaPipe 1.x)
 Перед запуском кода нужно установить зависимости. Вы можете использовать [requirements](requirements.txt) для этого:
 
 ```console
 pip install -r requirements.txt
 ```
+
+> В MediaPipe 1.x больше нет старого API `mp.solutions`, а в wheel-пакете больше не поставляются модели.
+> Поэтому код использует MediaPipe **Tasks** Hand Landmarker и скачивает модель
+> (`applications/resources/models/hand_landmarker.task`, ~7.8 МБ) при первом запуске, если её нет.
+> Зависимостям нужны и `opencv-python`, и `opencv-contrib-python`, поэтому версии обоих пакетов закреплены одинаковыми.
 
 ## Конфигурация
 
@@ -57,7 +62,7 @@ barrel_distortion=False
 
 После установки всех конфигурационных переменных вы можете проверить свою вебкамеру и запустить код:
 ```console
-python3.11 AR_HeadSet.py
+python3.12 AR_HeadSet.py
 ```
 или
 ```console

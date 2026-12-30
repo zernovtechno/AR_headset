@@ -9,12 +9,18 @@ Biggest framerate you can get with this code is around 30, so you should use NAS
 
 # Let's begin!
 
-(Be sure you are using Python 3.11)
+(You need Python 3.12 or newer — the code now runs on numpy 2.x and MediaPipe 1.x)
 Before running this code you should install all dependency, so you can use [requirements](requirements.txt) for that:
 
 ```console
 pip install -r requirements.txt
 ```
+
+> MediaPipe 1.x dropped the old `mp.solutions` API and its wheel does not ship models anymore.
+> The code therefore uses the MediaPipe **Tasks** Hand Landmarker and downloads its model
+> (`applications/resources/models/hand_landmarker.task`, ~7.8 MB) on the first run if it is missing.
+> `opencv-python` and `opencv-contrib-python` are both required by the dependencies, so they are
+> pinned to the same version.
 
 ## Configuration
 

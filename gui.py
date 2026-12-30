@@ -1,4 +1,5 @@
-import numpy as np
+import time
+
 from PIL import Image, ImageDraw, ImageFont
 import applications.base_interface as base_interface
 import applications.calculator as calculator
@@ -7,7 +8,7 @@ import applications.clock as clock
 import applications.paint as paint
 import applications.keyboard as keyboard
 import applications.settings as settings
-import cv2
+import perf
 
 calc = calculator.calc(active=False)
 clocks = clock.pane(active=False)
@@ -17,6 +18,19 @@ settings_app = settings.pane(active=False)
 
 right_panel = base_interface.right_panel(active=True)
 apps = apps_panel.panel(active=False)
+
+HAND_ICON = Image.open('applications/resources/hand_icon.png').convert('RGBA')
+FONT_PATH = "applications/resources/sans-serif.ttf"
+_FONTS = {}
+
+
+def _font(size):
+    """Cache TTF objects: ImageFont.truetype() touches the disk on every call."""
+    font = _FONTS.get(size)
+    if font is None:
+        font = ImageFont.truetype(FONT_PATH, size)
+        _FONTS[size] = font
+    return font
 
 class gui_machine():
     messaging: bool =   True
@@ -40,7 +54,24 @@ class gui_machine():
             return False
 
     def __init__(self):
-        pass
+        self.layers = []          # [(x, y, premultiplied BGR, inverse alpha)], GUI space
+        self.outline = None       # (top_left, bottom_right) rectangle drawn per frame
+        self.offset_left = 0      # eye_x = gui_x + offset_left
+        self.offset_right = 0     # eye_x = gui_x + offset_right
+        self._sprites = {}
+        self._app_cache = {}
+        self._message_key = None
+        self._message_sprite = None
+        # (name, object, re-render period in seconds; None = render once, cache forever)
+        self._apps = (
+            ("right_panel", right_panel, None),
+            ("calc", calc, None),
+            ("apps", apps, None),
+            ("clock", clocks, 1.0),
+            ("paint", paint_app, 0.0),
+            ("keyboard", keyboard_app, None),
+            ("settings", settings_app, 0.2),
+        )
 
     def create_message(self,text, color):
         self.messaging = True
@@ -48,14 +79,17 @@ class gui_machine():
         self.message = text
         self.message_color = color
 
-    def create_GUI (self, fingers, distance, xdegrees, config): # Make an interface overlay
-        gui = Image.new('RGBA', (5184, 5184), (0,0,0,0))
-        self.left_gui = Image.new('RGBA', (1440, 1440), (0,0,0,0))
-        self.right_gui = Image.new('RGBA', (1440, 1440), (0,0,0,0))
-        self.draw = ImageDraw.Draw(gui)
+    def update (self, fingers, distance, xdegrees, config): # Build the overlay layers for this frame
+        layers = self.layers = []
+        self.outline = None
         if (xdegrees > 260):
             xdegrees = xdegrees - 360
         self.plus_pixels_by_x = int(xdegrees * 14.4)
+        self.calculated_x = int(config["Customize"]["to_interface_range"])//2
+        # Layers are authored in GUI space; the per-eye shift is applied at blit time.
+        self.offset_left = self.calculated_x - self.plus_pixels_by_x
+        self.offset_right = -self.calculated_x - self.plus_pixels_by_x
+        now = time.perf_counter()
 
         if (self.messaging):
             if (self.message_iteration > 300):
@@ -63,48 +97,52 @@ class gui_machine():
                 self.message_iteration = 0
             else:
                 self.message_iteration += 1
-                self.draw.text(((1480//2), (200)),self.message,self.message_color,font=ImageFont.truetype("applications/resources/sans-serif.ttf", 45))
-                
+                layers.append(self._message_layer())
 
         if (len(fingers) > 20):
             self.controller(fingers, distance, config)
-            hand_image = Image.open('applications/resources/hand_icon.png')
-            gui.paste(hand_image, (1150, 172), hand_image)
+            layers.append((1150, 172) + self._sprite("hand_icon", HAND_ICON))
 
-        if (right_panel.active):
-            right_panel_image = right_panel.main()
-            gui.paste(right_panel_image, right_panel.destination, right_panel_image)
-        if (calc.active):
-            calc_image = calc.main()
-            gui.paste(calc_image, calc.destination, calc_image)
-        if (apps.active):
-            apps_image = apps.main()
-            gui.paste(apps_image, apps.destination, apps_image)
-        if (clocks.active):
-            clocks_image = clocks.main()
-            gui.paste(clocks_image, clocks.destination, clocks_image)
-        if (paint_app.active):
-            paint_image = paint_app.main()
-            gui.paste(paint_image, paint_app.destination, paint_image)
-        if (keyboard_app.active):
-            keyboard_image = keyboard_app.main()
-            gui.paste(keyboard_image, keyboard_app.destination, keyboard_image)
-        if (settings_app.active):
-            settings_image = settings_app.main(config)
-            gui.paste(settings_image, settings_app.destination, settings_image)
-        self.calculated_x = int(config["Customize"]["to_interface_range"])//2
-        self.left_gui.paste(gui, (0+self.calculated_x-self.plus_pixels_by_x,0), gui)
-        self.right_gui.paste(gui, (0-self.calculated_x-self.plus_pixels_by_x,0), gui)
-        
-        if (eval(config["Options"]["barrel_distortion"])):
-            return cv2.cvtColor(np.array(self.left_gui), cv2.COLOR_BGRA2RGB), cv2.cvtColor(np.array(self.right_gui), cv2.COLOR_BGRA2RGB)
-        else:
-            return self.left_gui, self.right_gui
+        for name, app, period in self._apps:
+            if app.active:
+                premul, inv3 = self._app_sprite(name, app, config, now, period)
+                # destinations are dragged with predicted (float) landmarks -> must be ints for slicing
+                layers.append((int(app.destination[0]), int(app.destination[1]), premul, inv3))
+
+    def _sprite(self, key, image):
+        """Premultiplied (BGR, inverse alpha) pair of a PIL sprite, cached by key."""
+        entry = self._sprites.get(key)
+        if entry is None:
+            entry = perf.premultiply_rgba(image)
+            self._sprites[key] = entry
+        return entry
+
+    def _app_sprite(self, name, app, config, now, period):
+        """Re-render an interface element only when its content can have changed."""
+        entry = self._app_cache.get(name)
+        if entry is None or (period is not None and now - entry[0] >= period):
+            image = app.main(config) if name == "settings" else app.main()
+            entry = (now,) + perf.premultiply_rgba(image)
+            self._app_cache[name] = entry
+        return entry[1], entry[2]
+
+    def _message_layer(self):
+        """Bake the notification text into a small sprite (was a 1440x1440 text draw)."""
+        key = (self.message, self.message_color)
+        if key != self._message_key:
+            font = _font(45)
+            probe = ImageDraw.Draw(Image.new('RGBA', (8, 8)))
+            left, top, right, bottom = probe.textbbox((0, 0), self.message, font=font)
+            image = Image.new('RGBA', (max(right, 1) + 6, max(bottom, 1) + 6), (0, 0, 0, 0))
+            ImageDraw.Draw(image).text((3 - left, 3 - top), self.message, self.message_color, font=font)
+            self._message_key = key
+            self._message_sprite = perf.premultiply_rgba(image)
+        return (1480//2, 200) + self._message_sprite
 
     def controller(self, fingers, distance, config): # Get fingers positions and check interface
 
         big_finger_coordinates = fingers[4] # Большой палец (координаты)
-        index_finger_coordinates = fingers[int(config["Customize"]["index_finger"])] # Указательный палец (координаты)
+        index_finger_coordinates = list(fingers[int(config["Customize"]["index_finger"])]) # Указательный палец (копия: ниже меняем x)
         middle_finger_coordinates = fingers[12] # Средний палец (координаты) 
         ring_finger_coordinates = fingers[16] # Безымянный палец (координаты)
         pinky_finger_coordinates = fingers[20] # Мизинец (координаты)
@@ -112,7 +150,7 @@ class gui_machine():
         #if (abs(big_finger_coordinates[1] - index_finger_coordinates[1]) < 60 and abs(big_finger_coordinates[2] - index_finger_coordinates[2]) < 60): # Check, if index finger near the big finger
         if (self.check_in_region(self.all_region_coordinates[0], self.all_region_coordinates[1], index_finger_coordinates)):
             
-            self.draw.rectangle(self.all_region_coordinates, outline=(255,255,255, 150))
+            self.outline = self.all_region_coordinates
             
             if (self.check_in_region(self.right_region_coordinates[0], self.right_region_coordinates[1], index_finger_coordinates) and not self.right_region):
                 self.right_region = True

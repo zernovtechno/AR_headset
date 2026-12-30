@@ -1,11 +1,17 @@
-cvzone==1.6.1
-dataclasses-json==0.5.14
-imagezmq==1.1.1
-imutils==0.5.4
-matplotlib==3.8.3
-mediapipe==0.10.11
-numba==0.59.0
-numpy==1.26.4
-opencv-python==4.9.0.80
-pillow==10.3.0
-flask
+# Runtime dependencies, pinned to the newest working releases.
+# Python 3.12+ is required (numpy 2.x / mediapipe 1.x).
+flask==3.1.3
+mediapipe==1.5.0
+numpy==2.6.0
+pillow==13.0.0
+cvzone==2.0.0
+
+# cv2 is provided by two packages here: mediapipe requires opencv-contrib-python,
+# cvzone requires opencv-python. Keep both pinned to the SAME version so the shared
+# "cv2" module cannot end up in a mixed state.
+opencv-contrib-python==5.1.0.95
+opencv-python==5.1.0.95
+
+# mediapipe 1.5.0 already pulls in matplotlib + its dependencies.
+# Removed from the old requirements because nothing in this project imports them:
+# dataclasses-json, imagezmq, imutils, numba
